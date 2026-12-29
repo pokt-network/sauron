@@ -1,6 +1,10 @@
-FROM golang:1.27.3-alpine AS builder
+FROM golang:1.27.5-alpine AS builder
 
 WORKDIR /build
+
+# grpcurl ships in the image for diagnosis. Built here because its release
+# binaries carry an older Go standard library.
+RUN CGO_ENABLED=0 GOBIN=/build/bin go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.4
 
 # Copy go mod files
 COPY go.mod go.sum ./
@@ -18,21 +22,10 @@ FROM alpine:latest
 
 RUN apk --no-cache add ca-certificates curl jq wget
 
-# Install grpcurl for the image's own architecture (TARGETARCH is set by
-# buildx: amd64 or arm64; grpcurl names amd64 x86_64)
-ARG TARGETARCH
-RUN case "${TARGETARCH:-amd64}" in \
-      amd64) arch=x86_64 ;; \
-      arm64) arch=arm64 ;; \
-      *) echo "no grpcurl build for TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
-    esac && \
-    wget -qO- "https://github.com/fullstorydev/grpcurl/releases/download/v1.9.1/grpcurl_1.9.1_linux_${arch}.tar.gz" | \
-    tar -xz -C /usr/local/bin grpcurl && \
-    chmod +x /usr/local/bin/grpcurl
-
 WORKDIR /app
 
 COPY --from=builder /build/sauron .
+COPY --from=builder /build/bin/grpcurl /usr/local/bin/grpcurl
 
 ENTRYPOINT ["/app/sauron"]
 CMD ["-config", "/app/config.yaml"]
